@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <title>Frank Powell Live - CloudVenues v14.29 (PWA Native)</title>
+    
+    <link rel="manifest" href="manifest.json">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="CloudVenues">
+    <link rel="apple-touch-icon" href="icon-192.png">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;700;900&family=Prata&display=swap" rel="stylesheet">
+
+    <style>
+        :root { --color-bg: #0f0f0f; --color-text-main: #f3f4f6; --color-accent: #fbbf24; --color-accent-dark: #b38728; }
+        
+        /* 1. Prevent Pull-to-Refresh & Rubber banding */
+        body { 
+            font-family: 'Montserrat', sans-serif; 
+            background-color: #f3f4f6; 
+            overscroll-behavior-y: none; 
+            position: fixed; 
+            inset: 0; 
+            height: 100%; 
+            width: 100%; 
+            overflow: hidden; 
+        }
+
+        /* 2. Disable Text Selection & Callouts (App Feel) */
+        * {
+            -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* 3. Re-enable typing for inputs */
+        input, textarea {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        /* 4. Safe Area Insets (The Notch Fix) */
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+        .pt-safe { padding-top: env(safe-area-inset-top); }
+
+        /* View Management */
+        .view-section { 
+            position: absolute; 
+            inset: 0; 
+            height: 100%; 
+            width: 100%; 
+            overflow-y: auto; 
+            /* Add padding to bottom to account for Nav + Safe Area */
+            padding-bottom: calc(4rem + env(safe-area-inset-bottom)); 
+            background-color: #f9fafb; 
+        }
+        .hidden { display: none !important; }
+
+        button:active { transform: scale(0.95); transition: transform 0.1s; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* POSTER STYLES */
+        .poster-canvas { 
+            width: 1080px !important; 
+            background-color: var(--color-bg); color: var(--color-text-main); 
+            position: relative; overflow: hidden; box-sizing: border-box; transform-origin: center; 
+            text-rendering: geometricPrecision; transition: height 0.3s ease, padding 0.3s ease;
+        }
+        .texture-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.05; pointer-events: none; z-index: 0; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"); }
+        .font-serif-title { font-family: 'Prata', serif; }
+        .gold-text-solid { color: var(--color-accent); text-shadow: 1px 1px 0 var(--color-accent-dark), 2px 2px 0 #78350f, 0 0 20px rgba(251, 191, 36, 0.3); }
+        .bg-accent { background-color: var(--color-accent-dark); }
+        .border-accent { border-color: var(--color-accent-dark); }
+        .text-accent { color: #fcf6ba; }
+        
+        .poster-flex-layout { display: flex; flex-direction: column; padding: 80px 60px; justify-content: flex-start; align-items: center; gap: 20px; }
+        .poster-zone-header { width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; flex: 0 0 auto; }
+        .poster-zone-date { width: 100%; display: flex; justify-content: center; align-items: center; flex: 0 0 auto; margin-top: 1rem; z-index: 20; }
+        .poster-zone-venue { width: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; flex: 1 0 auto; z-index: 20; }
+        .poster-zone-footer { width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; flex: 0 0 auto; padding-top: 10px; }
+
+        .border-line { position: absolute; left: 40px; right: 40px; top: 40px; bottom: 40px; border: 2px solid rgba(251, 191, 36, 0.2); pointer-events: none; z-index: 10; }
+        .corner-accent { position: absolute; width: 120px; height: 120px; z-index: 20; border-color: var(--color-accent-dark); border-style: solid; border-width: 0; }
+        .tl { top: 40px; left: 40px; border-top-width: 6px; border-left-width: 6px; }
+        .tr { top: 40px; right: 40px; border-top-width: 6px; border-right-width: 6px; }
+        .bl { bottom: 40px; left: 40px; border-bottom-width: 6px; border-left-width: 6px; }
+        .br { bottom: 40px; right: 40px; border-bottom-width: 6px; border-right-width: 6px; }
+        
+        input:focus, select:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.2); }
+        .tab-btn.active { background-color: #1f2937; color: var(--color-accent); border-bottom: 2px solid var(--color-accent); }
+        .tab-btn { background-color: #374151; color: #9ca3af; }
+        .fab-btn { width: 3.5rem; height: 3.5rem; border-radius: 9999px; background-color: white; color: #111827; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); transition: all 0.15s; border: 1px solid #d1d5db; cursor: pointer; }
+        .fab-btn:hover { background-color: #e5e7eb; }
+        .fab-btn:active { transform: scale(0.95); }
+        .fab-btn:disabled { background-color: #6b7280; cursor: not-allowed; opacity: 0.7; transform: none; }
+        
+        .ratio-btn { font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 6px 12px; border-radius: 4px; background-color: #374151; color: #9ca3af; transition: all 0.2s; border: 1px solid #4b5563; }
+        .ratio-btn.active { background-color: var(--color-accent); color: #111827; border-color: var(--color-accent-dark); }
+
+        .gig-grid-container { 
+            display: grid; 
+            width: 100%; 
+            grid-template-columns: max-content max-content minmax(0, 1.5fr) minmax(0, 5.5fr); 
+            align-items: center; 
+            row-gap: 1.5rem; 
+            column-gap: 0.75rem; 
+        }
+        .grid-cell-date { grid-column: 1; text-align: right; white-space: nowrap; }
+        .grid-cell-time { grid-column: 2; text-align: left; padding-left: 0.5rem; white-space: nowrap; }
+        .grid-cell-artist { grid-column: 3; text-align: center; overflow: hidden; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; text-overflow: ellipsis; }
+        .grid-cell-venue { grid-column: 4; text-align: left; overflow: hidden; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; text-overflow: ellipsis; }
+        .tour-layout { display: flex; flex-direction: column; padding: 50px 60px 40px 60px; }
+        #canvas-container { position: relative; width: 100%; overflow: hidden; flex-grow: 1; }
+        #preview-scaler { position: absolute; top: 50%; left: 50%; transform-origin: center center; box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.5); }
+    </style>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            collection, 
+            addDoc, 
+            deleteDoc,
+            updateDoc, 
+            doc, 
+            onSnapshot, 
+            enableIndexedDbPersistence 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyB6wqnpGAVEoBfcLkb3QRNP6UoLpZxlS64",
+            authDomain: "frankpowellmusic.firebaseapp.com",
+            projectId: "frankpowellmusic",
+            storageBucket: "frankpowellmusic.firebasestorage.app",
+            messagingSenderId: "916292842824",
+            appId: "1:916292842824:web:44107af0fef411989fef7d"
+        };
+
+        const state = {
+            user: null,
+            db: null,
+            auth: null,
+            gigs: [],    
+            venues: [],  
+            listeners: [],
+            editingId: null 
+        };
+
+        window.getArtistLines = function(gig) {
+            try {
+                if (gig.artistLine1 || gig.artistLine2) {
+                    return { line1: gig.artistLine1 || "", line2: gig.artistLine2 || "" };
+                }
+                if (gig.artist && typeof gig.artist === 'string') {
+                    const clean = gig.artist.trim();
+                    if (!clean) return { line1: "FRANK", line2: "POWELL" };
+                    const parts = clean.split(/\s+/);
+                    if (parts.length === 1) return { line1: parts[0], line2: "" };
+                    const mid = Math.ceil(parts.length / 2);
+                    return { line1: parts.slice(0, mid).join(' '), line2: parts.slice(mid).join(' ') };
+                }
+            } catch (err) { console.warn("Artist parsing error", err); }
+            return { line1: "FRANK", line2: "POWELL" };
+        };
+
+        async function initApp() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                state.auth = getAuth(app);
+                state.db = getFirestore(app);
+                try { await enableIndexedDbPersistence(state.db); } catch (err) { console.warn("Persistence:", err); }
+                onAuthStateChanged(state.auth, (user) => {
+                    if (user) {
+                        state.user = user;
+                        updateStatus("Live Connection", "text-green-400");
+                        setupDataListeners();
+                    } else {
+                        state.user = null;
+                        signInAnonymously(state.auth).catch(e => { updateStatus("Auth Error", "text-red-500"); });
+                    }
+                });
+            } catch (e) { updateStatus("System Error", "text-red-500"); }
+        }
+
+        function setupDataListeners() {
+            if (!state.user || !state.db) return;
+            state.listeners.forEach(unsub => unsub());
+            state.listeners = [];
+            
+            const toursRef = collection(state.db, 'artifacts', firebaseConfig.appId, 'public', 'data', 'tours');
+            const unsubTours = onSnapshot(toursRef, { includeMetadataChanges: true }, (snapshot) => {
+                const fetched = [];
+                let pendingWritesCount = 0;
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    if (doc.metadata.hasPendingWrites) pendingWritesCount++;
+                    fetched.push({ id: doc.id, ...data, isPending: doc.metadata.hasPendingWrites });
+                });
+                
+                fetched.sort((a,b) => new Date(a.date) - new Date(b.date));
+                state.gigs = fetched;
+                window.currentTourData = fetched; 
+                
+                if(window.renderManagerList) window.renderManagerList(); 
+                if(window.renderPosterList) window.renderPosterList();  
+                
+                if (pendingWritesCount > 0) updateSyncStatus("Syncing...", "text-amber-500 animate-pulse");
+                else updateSyncStatus("All Devices Synced", "text-gray-500");
+            });
+
+            const venuesRef = collection(state.db, 'artifacts', firebaseConfig.appId, 'public', 'data', 'venues');
+            const unsubVenues = onSnapshot(venuesRef, (snapshot) => {
+                const fetched = [];
+                snapshot.forEach(doc => fetched.push({ id: doc.id, ...doc.data() }));
+                fetched.sort((a,b) => a.name.localeCompare(b.name));
+                state.venues = fetched;
+            });
+            state.listeners.push(unsubTours, unsubVenues);
+        }
+
+        window.setMode = (mode) => {
+            ['view-input', 'view-preview', 'view-manager'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById(`view-${mode}`).classList.remove('hidden');
+            
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('text-amber-500');
+                btn.classList.add('text-gray-400');
+            });
+            document.getElementById(`nav-${mode}`).classList.remove('text-gray-400');
+            document.getElementById(`nav-${mode}`).classList.add('text-amber-500');
+
+            if(mode === 'preview') {
+                window.dispatchEvent(new Event('resize'));
+                setTimeout(() => {
+                    scalePreview();
+                    renderPosterList(); 
+                }, 50);
+            }
+        };
+
+        window.editGig = (id) => {
+            const gig = state.gigs.find(g => g.id === id);
+            if(!gig) return;
+
+            const i = getInputs();
+            i.date.value = gig.date;
+            i.venue.value = gig.venue;
+            i.cityState.value = gig.city;
+            i.note.value = gig.note || "";
+            i.showType.value = gig.type || "Live";
+            i.headerLine1.value = gig.artistLine1 || "FRANK";
+            i.headerLine2.value = gig.artistLine2 || "POWELL";
+            
+            if(gig.time) {
+                const parts = gig.time.replace(' PM','').split('-');
+                if(parts[0]) i.startTime.value = parts[0].trim();
+                if(parts[1]) i.endTime.value = parts[1].trim();
+            }
+
+            state.editingId = id;
+
+            document.getElementById('btn-save-gig').innerText = "UPDATE GIG";
+            document.getElementById('btn-save-gig').classList.remove('bg-amber-600', 'hover:bg-amber-700');
+            document.getElementById('btn-save-gig').classList.add('bg-blue-600', 'hover:bg-blue-700');
+            document.getElementById('btn-cancel-edit').classList.remove('hidden');
+            
+            window.setMode('input');
+            showToast("Editing Gig...", "success");
+        };
+
+        window.cancelEdit = () => {
+            state.editingId = null;
+            const i = getInputs();
+            i.venue.value = ""; i.cityState.value = ""; i.note.value = ""; 
+            document.getElementById('btn-save-gig').innerText = "ADD TO CALENDAR (LIVE)";
+            document.getElementById('btn-save-gig').classList.add('bg-amber-600', 'hover:bg-amber-700');
+            document.getElementById('btn-save-gig').classList.remove('bg-blue-600', 'hover:bg-blue-700');
+            document.getElementById('btn-cancel-edit').classList.add('hidden');
+            showToast("Edit Cancelled", "success");
+        };
+
+        window.saveGig = async () => {
+            const btn = document.getElementById('btn-save-gig');
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<span class="animate-pulse">Saving...</span>`;
+
+            const inputs = getInputs();
+            if(!inputs.date.value || !inputs.venue.value) {
+                showToast("Date & Venue Required", "error");
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+                return;
+            }
+            let timeStr = "TBA";
+            if (inputs.startTime.value && inputs.endTime.value) timeStr = `${inputs.startTime.value}-${inputs.endTime.value} PM`;
+            else if (inputs.startTime.value) timeStr = `${inputs.startTime.value} PM`;
+
+            const line1 = (inputs.headerLine1.value || "FRANK").trim().toUpperCase();
+            const line2 = (inputs.headerLine2.value || "POWELL").trim().toUpperCase();
+            const artistStr = `${line1} ${line2}`; 
+
+            const gigData = {
+                date: inputs.date.value,
+                time: timeStr,
+                venue: inputs.venue.value.toUpperCase(),
+                city: inputs.cityState.value.toUpperCase(),
+                note: inputs.note.value.toUpperCase(),
+                type: inputs.showType.value,
+                artist: artistStr, 
+                artistLine1: line1, 
+                artistLine2: line2
+            };
+
+            try {
+                if (state.editingId) {
+                    await updateDoc(doc(state.db, 'artifacts', firebaseConfig.appId, 'public', 'data', 'tours', state.editingId), gigData);
+                    showToast("Gig Updated!", "success");
+                    window.cancelEdit();
+                } else {
+                    gigData.createdAt = new Date().toISOString();
+                    await addDoc(collection(state.db, 'artifacts', firebaseConfig.appId, 'public', 'data', 'tours'), gigData);
+                    showToast("Gig Added!", "success");
+                    inputs.venue.value = ""; inputs.cityState.value = ""; inputs.note.value = "";
+                }
+                window.setMode('preview');
+                window.switchTab('tour');
+            } catch (e) { 
+                console.error(e);
+                showToast("Error saving", "error"); 
+            } finally {
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
+        };
+
+        window.handleVenueInput = (text) => {
+            const list = document.getElementById('venueSuggestions');
+            const cleanText = (text || "").trim().toUpperCase();
+            if (!cleanText) { list.classList.add('hidden'); return; }
+            const matches = state.venues.filter(v => v.name.toUpperCase().includes(cleanText));
+            if (matches.length > 0) {
+                list.innerHTML = matches.map(v => `
+                    <li onclick="window.selectPredictiveVenue('${v.id}')" 
+                        class="px-4 py-3 border-b border-gray-100 hover:bg-gray-50 cursor-pointer flex justify-between items-center group transition-colors">
+                        <div><span class="font-bold text-gray-800 text-sm block">${v.name}</span><span class="text-xs text-gray-400 block">${v.city}</span></div>
+                        <button onclick="event.stopPropagation(); window.deleteVenueFromList('${v.id}', '${v.name}')" class="text-gray-300 hover:text-red-500 hover:bg-red-50 p-2 rounded-full"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg></button>
+                    </li>`).join('');
+                list.classList.remove('hidden');
+            } else { list.classList.add('hidden'); }
+        };
+
+        window.selectPredictiveVenue = (id) => {
+            const venue = state.venues.find(v => v.id === id);
+            if (!venue) return;
+            document.getElementById('inputVenue').value = venue.name;
+            document.getElementById('inputCityState').value = venue.city;
+            document.getElementById('venueSuggestions').classList.add('hidden');
+            debouncedUpdate();
+        };
+
+        window.deleteVenueFromList = async (id, name) => {
+            if (!confirm(`Delete "${name}"?`)) return;
+            try { await deleteDoc(doc(state.db, 'artifacts', firebaseConfig.appId, 'public', 'data', 'venues', id)); document.getElementById('venueSuggestions').classList.add('hidden'); } catch (e) { showToast("Error", "error"); }
+        };
+        
+        document.addEventListener('click', (e) => {
+            const input = document.getElementById('inputVenue');
+            const list = document.getElementById('venueSuggestions');
+            if (e.target !== input && !list.contains(e.target)) list.classList.add('hidden');
+        });
+
+        window.saveCurrentVenue = async () => {
+            const inputs = getInputs();
+            const name = inputs.venue.value.trim().toUpperCase();
+            const city = inputs.cityState.value.trim().toUpperCase();
+            if (!name) return showToast("Enter venue name", "error");
+            if (state.venues.some(v => v.name === name)) return showToast("Venue already saved", "error");
+            try { await addDoc(collection(state.db, 'artifacts', firebaseConfig.appId, 'public', 'data', 'venues'), { name, city, createdAt: new Date().toISOString() }); showToast("Saved to Cloud", "success"); } catch (e) { showToast("Error saving", "error"); }
+        };
+
+        window.renderManagerList = () => {
+            const list = [...state.gigs]; 
+            const container = document.getElementById('managerListContainer');
+            const searchVal = document.getElementById('managerSearch').value.toUpperCase();
+            container.innerHTML = '';
+            
+            const filtered = list.filter(g => g.venue.includes(searchVal) || g.city.includes(searchVal) || g.date.includes(searchVal));
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="text-center mt-10 text-gray-400 text-xs italic">No gigs found.</div>';
+                return;
+            }
+
+            const today = new Date(); today.setHours(0,0,0,0);
+
+            filtered.forEach(gig => {
+                const dt = new Date(gig.date + 'T00:00:00');
+                const isPast = dt < today;
+                const dateStr = dt.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}).toUpperCase();
+                
+                container.innerHTML += `
+                    <div class="bg-white p-4 rounded shadow-sm border-l-4 ${isPast ? 'border-gray-300 opacity-75' : 'border-green-500'} relative">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <div class="font-bold text-gray-900 text-lg leading-tight">${gig.venue}</div>
+                                <div class="text-xs text-gray-500 font-bold uppercase tracking-wider mb-2">${gig.city}</div>
+                                <div class="flex items-center gap-2">
+                                    <span class="px-2 py-1 bg-gray-100 text-gray-600 text-xs font-mono rounded">${dateStr}</span>
+                                    <span class="text-xs text-gray-400">${gig.time || 'TBA'}</span>
+                                </div>
+                            </div>
+                            <div class="text-xs font-bold text-amber-600 border border-amber-200 px-2 py-1 rounded bg-amber-50">${gig.type || 'LIVE'}</div>
+                        </div>
+                        <div class="flex justify-end gap-4 mt-4 pt-3 border-t border-gray-100">
+                            <button onclick="editGig('${gig.id}')" class="flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 uppercase tracking-widest"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>Edit</button>
+                            <button onclick="window.deleteGig('${gig.id}')" class="flex items-center gap-1 text-xs font-bold text-red-500 hover:text-red-700 uppercase tracking-widest"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>Delete</button>
+                        </div>
+                    </div>`;
+            });
+        };
+
+        window.deleteGig = async (id) => {
+            if(!confirm("Permanently delete this gig?")) return;
+            try { await deleteDoc(doc(state.db, 'artifacts', firebaseConfig.appId, 'public', 'data', 'tours', id)); showToast("Deleted", "success"); } catch(e) { showToast("Delete failed", "error"); }
+        };
+
+        function getInputs() {
+            return {
+                showType: document.getElementById('inputShowType'),
+                headerLine1: document.getElementById('inputHeaderLine1'),
+                headerLine2: document.getElementById('inputHeaderLine2'),
+                date: document.getElementById('inputDate'),
+                startTime: document.getElementById('inputStartTime'),
+                endTime: document.getElementById('inputEndTime'),
+                venue: document.getElementById('inputVenue'),
+                cityState: document.getElementById('inputCityState'),
+                note: document.getElementById('inputNote')
+            };
+        }
+
+        function updateStatus(text, colorClass) {
+            const el = document.getElementById('cloudStatus');
+            if(el) { el.innerText = text; el.className = `px-3 py-2 bg-zinc-900/90 rounded-full text-[10px] font-bold uppercase tracking-widest shadow-lg border border-zinc-700 backdrop-blur-md transition-colors duration-300 ${colorClass}`; }
+        }
+
+        function updateSyncStatus(text, colorClass) {
+            const el = document.getElementById('syncStatus');
+            if(el) { el.innerText = text; el.className = `px-3 py-2 bg-zinc-900/90 rounded-full text-[10px] font-bold uppercase tracking-widest shadow-lg border border-zinc-700 backdrop-blur-md transition-colors duration-300 ${colorClass}`; }
+        }
+
+        function showToast(msg, type='success') {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.className = `fixed top-4 left-1/2 transform -translate-x-1/2 px-6 py-3 rounded-full shadow-2xl z-[100] font-bold uppercase text-xs tracking-widest transition-all duration-300 ${type === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`;
+            t.style.opacity = '1'; t.style.transform = 'translate(-50%, 0)';
+            setTimeout(() => { t.style.opacity = '0'; t.style.transform = 'translate(-50%, -20px)'; }, 3000);
+        }
+
+        window.addEventListener('online', () => updateStatus("Live Connection", "text-green-400"));
+        window.addEventListener('offline', () => updateStatus("Offline Mode", "text-amber-500"));
+        initApp();
+    </script>
+	<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js');
+  }
+</script>
+</body>
+</html>
