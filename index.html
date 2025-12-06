@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     
-    <title>Frank Powell Live - CloudVenues v14.29 (PWA Native)</title>
+    <title>Frank Powell Live - CloudVenues v14.30 (Full PWA)</title>
     
     <link rel="manifest" href="manifest.json">
     
@@ -472,10 +472,305 @@
         window.addEventListener('offline', () => updateStatus("Offline Mode", "text-amber-500"));
         initApp();
     </script>
-	<script>
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js');
-  }
-</script>
+
+    <script>
+        const aspectRatios = { '1:1': { w: 1080, h: 1080, pad: '40px 60px' }, '4:5': { w: 1080, h: 1350, pad: '80px 60px' }, '9:16': { w: 1080, h: 1920, pad: '120px 60px' } };
+        let currentRatio = '4:5';
+        let currentTab = 'single';
+        let debounceTimer;
+        const photoParams = { scale: 1, x: 0, y: 0 };
+
+        window.handleImageUpload = (event) => {
+            const file = event.target.files[0];
+            if(file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    document.getElementById('user-photo').src = e.target.result;
+                    document.getElementById('user-photo').style.opacity = '1';
+                    document.getElementById('photo-placeholder').classList.add('hidden');
+                    window.setMode('preview');
+                    window.switchTab('photo');
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        window.updatePhotoTransform = () => {
+            photoParams.scale = document.getElementById('sliderScale').value;
+            photoParams.x = document.getElementById('sliderX').value;
+            photoParams.y = document.getElementById('sliderY').value;
+            document.getElementById('valScale').innerText = Math.round(photoParams.scale * 100) + '%';
+            document.getElementById('valX').innerText = photoParams.x;
+            document.getElementById('valY').innerText = photoParams.y;
+            const img = document.getElementById('user-photo');
+            img.style.transform = `translate(${photoParams.x}px, ${photoParams.y}px) scale(${photoParams.scale})`;
+        };
+
+        window.getExportFileName = function() {
+            const clean = (str) => (str || "").replace(/[^a-zA-Z0-9\-_]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').toUpperCase();
+            if (currentTab === 'single') {
+                const t1 = document.getElementById('inputHeaderLine1').value || "FRANK";
+                const t2 = document.getElementById('inputHeaderLine2').value || "POWELL";
+                const venue = document.getElementById('inputVenue').value || "VENUE";
+                const date = document.getElementById('inputDate').value || "DATE";
+                return `${clean(t1)}-${clean(t2)}-${clean(venue)}-${date}.png`;
+            } else if (currentTab === 'photo') {
+                return `FP-PHOTO-UPDATE-${new Date().toISOString().split('T')[0]}.png`;
+            } else { 
+                return `FRANK-POWELL-GIG-LIST-${new Date().toISOString().split('T')[0]}.png`; 
+            }
+        };
+
+        window.generateICSContent = function() {
+            const dates = window.currentTourData || [];
+            if (!dates.length) return null;
+            const pad = n => n.toString().padStart(2, '0');
+            const formatICSDate = (date) => date.getFullYear() + pad(date.getMonth() + 1) + pad(date.getDate()) + 'T' + pad(date.getHours()) + pad(date.getMinutes()) + pad(date.getSeconds());
+            const escapeICS = (str) => (str || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+            const now = new Date(); const dtStamp = formatICSDate(now);
+            let icsLines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Frank Powell//Gig Calendar//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+            dates.forEach((d, index) => {
+                let startHour = 19; 
+                if (d.time) { const match = d.time.match(/^(\d+)/); if (match) { let h = parseInt(match[1], 10); if (h < 12) h += 12; if (h === 24) h = 12; startHour = h; } }
+                const [y, m, day] = d.date.split('-').map(Number);
+                const startDate = new Date(y, m - 1, day, startHour, 0, 0);
+                const endDate = new Date(startDate.getTime() + 3 * 60 * 60 * 1000); 
+                icsLines.push("BEGIN:VEVENT", `UID:cloud-${d.id || index}@frankpowell.net`, `DTSTAMP:${dtStamp}`, `DTSTART:${formatICSDate(startDate)}`, `DTEND:${formatICSDate(endDate)}`, `SUMMARY:${escapeICS("Frank Powell @ " + d.venue)}`, `LOCATION:${escapeICS(d.venue + ", " + d.city)}`, `DESCRIPTION:${escapeICS(d.note || "")}`, "STATUS:CONFIRMED", "END:VEVENT");
+            });
+            icsLines.push("END:VCALENDAR"); return icsLines.join("\r\n");
+        };
+
+        window.downloadCalendar = function() {
+            const c = window.generateICSContent(); if(!c) return showToast("No gigs to export", "error");
+            const blob = new Blob([c], {type:'text/calendar;charset=utf-8'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = "Frank_Powell_Gigs.ics"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        };
+
+        window.shareCalendar = async function() {
+            const c = window.generateICSContent(); if(!c) return showToast("No gigs to share", "error");
+            const file = new File([c], "Frank_Powell_Gigs.ics", {type:'text/plain'});
+            if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})) { try { await navigator.share({files:[file], title:'Gig Calendar'}); } catch(e) { if(e.name!=='AbortError') window.downloadCalendar(); } } else window.downloadCalendar();
+        };
+
+        async function createBlob() {
+            if (typeof html2canvas === 'undefined') throw new Error("Canvas library not loaded. Check internet.");
+            let id = 'poster-canvas';
+            if (currentTab === 'tour') id = 'tour-canvas';
+            if (currentTab === 'photo') id = 'photo-canvas';
+            
+            const el = document.getElementById(id);
+            const h = aspectRatios[currentRatio].h; 
+            const box = document.createElement('div');
+            Object.assign(box.style, {position:'fixed', top:'0', left:'0', width:'1080px', height: h + 'px', zIndex:'-9999', opacity:'0'});
+            document.body.appendChild(box);
+            const clone = el.cloneNode(true);
+            clone.classList.remove('hidden');
+            Object.assign(clone.style, {transform:'none', width:'1080px', height: h + 'px', margin:'0'});
+            box.appendChild(clone);
+            await document.fonts.ready;
+            const canvas = await html2canvas(clone, {scale:2, useCORS:true, allowTaint:true, backgroundColor:null, windowWidth:1080, windowHeight:h, width:1080, height:h});
+            document.body.removeChild(box);
+            return new Promise(r => canvas.toBlob(r, 'image/png'));
+        }
+
+        window.downloadActivePoster = async function() {
+            const btn = document.querySelector('button[title="Download Poster"]'); btn.disabled = true;
+            try { const blob = await createBlob(); const filename = window.getExportFileName(); const a = document.createElement('a'); a.download = filename; a.href = URL.createObjectURL(blob); a.click(); URL.revokeObjectURL(a.href); } catch(e) { showToast(e.message, "error"); } finally { btn.disabled = false; }
+        };
+
+        window.shareActivePoster = async function() {
+            if(!navigator.share) return showToast("Sharing not supported", "error");
+            const btn = document.querySelector('button[title="Share Poster"]'); btn.disabled = true;
+            try { const blob = await createBlob(); const filename = window.getExportFileName(); const f = new File([blob], filename, {type:'image/png'}); await navigator.share({title:'Gig Poster', files:[f]}); } catch(e) { if(e.name!=='AbortError') showToast(e.message, "error"); } finally { btn.disabled = false; }
+        };
+
+        window.setAspectRatio = (r) => {
+            currentRatio = r;
+            const config = aspectRatios[r];
+            document.querySelectorAll('.poster-canvas').forEach(el => {
+                el.style.height = config.h + 'px';
+                if(el.classList.contains('poster-flex-layout')) el.style.padding = config.pad;
+            });
+            document.querySelectorAll('.ratio-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById('btn-ratio-' + r.replace(':','-')).classList.add('active');
+            scalePreview();
+            if(currentTab === 'tour') setTimeout(fitTourList, 50);
+        };
+
+        const measureCtx = document.createElement('canvas').getContext('2d');
+        function getFittedFontSize(text, fontStyle, maxWidth, maxFontSize, minFontSize = 9) {
+            if (!text) return `${maxFontSize}px`;
+            let size = maxFontSize;
+            measureCtx.font = `bold ${size}px ${fontStyle}`;
+            while (measureCtx.measureText(text).width > maxWidth && size > minFontSize) { size--; measureCtx.font = `bold ${size}px ${fontStyle}`; }
+            return `${size}px`;
+        }
+
+        function initTimeOptions() {
+            const opts = []; for(let i=1; i<=12; i++) opts.push(`<option value="${i}">${i}</option>`);
+            const html = opts.join('');
+            document.getElementById('inputStartTime').innerHTML = '<option value="" disabled selected>Start</option>' + html;
+            document.getElementById('inputEndTime').innerHTML = '<option value="" disabled selected>End</option>' + html;
+        }
+
+        function applyTheme(themeName) {
+            const config = {
+                gold: { accent: '#fbbf24', accentDark: '#b38728', shadow: 'rgba(0,0,0,0.5)', gradient: ['#bf953f', '#fcf6ba', '#b38728', '#fbf5b7', '#aa771c'] },
+                silver: { accent: '#e5e7eb', accentDark: '#a0a0a0', shadow: 'rgba(0,0,0,0.6)', gradient: ['#a0a0a0', '#e5e7eb', '#c0c0c0', '#dcdcdc', '#909090'] },
+                platinum: { accent: '#e5e4e2', accentDark: '#71797e', shadow: 'rgba(0,0,0,0.7)', gradient: ['#ffffff', '#e5e4e2', '#8e99a3', '#c9c9c9', '#ffffff'] }
+            };
+            const theme = config[themeName];
+            const root = document.documentElement;
+            root.style.setProperty('--color-accent', theme.accent);
+            root.style.setProperty('--color-accent-dark', theme.accentDark);
+            const gradientStops = theme.gradient.map((c, i) => `<stop offset="${i * (100 / (theme.gradient.length - 1))}%" style="stop-color:${c};stop-opacity:1" />`).join('');
+            document.getElementById('svgDefs1').innerHTML = `<linearGradient id="metallicGradient" x1="0%" y1="0%" x2="0%" y2="100%">${gradientStops}</linearGradient><filter id="dropShadow"><feDropShadow dx="0" dy="2" stdDeviation="0" flood-color="${theme.shadow}" /></filter>`;
+        }
+
+        function updatePoster() {
+            const i = {
+                type: document.getElementById('inputShowType').value,
+                date: document.getElementById('inputDate').value,
+                start: document.getElementById('inputStartTime').value,
+                end: document.getElementById('inputEndTime').value,
+                venue: (document.getElementById('inputVenue').value || "VENUE NAME").toUpperCase(),
+                city: (document.getElementById('inputCityState').value || "CITY, STATE").toUpperCase(),
+                note: (document.getElementById('inputNote').value || "").toUpperCase(),
+                l1: (document.getElementById('inputHeaderLine1').value || "FRANK").toUpperCase(),
+                l2: (document.getElementById('inputHeaderLine2').value || "POWELL").toUpperCase()
+            };
+
+            applyTheme(i.type === 'Duo' ? 'silver' : (i.type === 'Full Band' ? 'platinum' : 'gold'));
+            
+            const pl = document.getElementById('posterLinesContainer');
+            if(pl) pl.style.display = (i.type !== 'Duo' && i.type !== 'Full Band') ? 'flex' : 'none';
+            document.getElementById('displayShowTypeText').innerText = "Live";
+
+            const dateStr = i.date ? new Date(i.date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase() : "DATE TBA";
+            const dDate = document.getElementById('displayDate'); dDate.innerText = dateStr; dDate.style.fontSize = getFittedFontSize(dateStr, 'Prata', 400, 90, 40);
+
+            let timeText = "TIME TBA";
+            if (i.start && i.end) timeText = `${i.start}-${i.end} PM`; else if (i.start) timeText = `${i.start} PM`;
+            if (i.start && !i.end) timeText = `Doors ${i.start} PM`;
+            const dTime = document.getElementById('displayTime'); dTime.innerText = timeText; dTime.style.fontSize = getFittedFontSize(timeText, 'Montserrat', 400, 48, 24);
+
+            const dVenue = document.getElementById('displayVenue'); dVenue.innerText = i.venue; dVenue.style.fontSize = getFittedFontSize(i.venue, 'Prata', 800, 72, 32);
+            document.getElementById('displayCityState').innerText = i.city;
+            
+            const dNote = document.getElementById('displayNote'); dNote.innerText = i.note;
+            document.getElementById('posterFooter').style.opacity = i.note.trim() === "" ? '0' : '1';
+
+            document.getElementById('svgTitleLine1').textContent = i.l1; document.getElementById('svgTitleLine2').textContent = i.l2; document.getElementById('svgTourTitle').textContent = `${i.l1} ${i.l2}`;
+            
+            document.getElementById('svgTitleLine1').setAttribute('font-size', parseInt(getFittedFontSize(i.l1, 'Prata', 900, 110, 40)));
+            document.getElementById('svgTitleLine2').setAttribute('font-size', parseInt(getFittedFontSize(i.l2, 'Prata', 900, 110, 40)));
+            document.getElementById('svgTourTitle').setAttribute('font-size', parseInt(getFittedFontSize(`${i.l1} ${i.l2}`, 'Prata', 900, 90, 40)));
+        }
+
+        window.renderPosterList = () => {
+            const dates = window.currentTourData || [];
+            const cv = document.getElementById('tourCanvasList');
+            if(!cv) return;
+            cv.innerHTML = '';
+            if (dates.length === 0) { 
+                cv.innerHTML = '<p class="text-white text-center text-3xl font-serif-title mt-20 col-span-4">Coming Soon</p>'; 
+                return; 
+            }
+            const today = new Date(); today.setHours(0,0,0,0);
+            const pastDates = dates.filter(d => new Date(d.date+'T00:00:00') < today);
+            const futureDates = dates.filter(d => new Date(d.date+'T00:00:00') >= today);
+            
+            // DYNAMIC LIST COUNTS based on Ratio
+            const listCounts = { '1:1': { p: 0, f: 5 }, '4:5': { p: 1, f: 7 }, '9:16': { p: 2, f: 12 } };
+            const limit = listCounts[currentRatio] || { p: 1, f: 7 };
+            
+            const visiblePast = pastDates.slice(-limit.p); 
+            const visibleFuture = futureDates.slice(0, limit.f);
+            const displayList = [...visiblePast, ...visibleFuture];
+
+            // Updated estimates for narrower artist column, wider venue column
+            const wDate = 140; const wTime = 180; const wArtist = 150; const wVenue = 520;
+
+            displayList.forEach((d) => {
+                const dt = new Date(d.date+'T00:00:00');
+                const isPast = dt < today;
+                const m = dt.toLocaleDateString('en-US', {month:'short'}).toUpperCase();
+                const day = dt.toLocaleDateString('en-US', {day:'numeric'});
+                const opacityClass = isPast ? 'opacity-50 line-through decoration-amber-600 decoration-2' : '';
+                const { line1, line2 } = window.getArtistLines(d);
+                const displayTime = (d.time || "").replace(/ - /g, '-');
+                const sizeLine1 = getFittedFontSize(line1, 'Montserrat', wArtist, 22);
+                const sizeLine2 = getFittedFontSize(line2, 'Montserrat', wArtist, 22);
+                const sizeVenue = getFittedFontSize(d.venue, 'Montserrat', wVenue, 34); 
+                const sizeCity  = getFittedFontSize(d.city, 'Montserrat', wVenue, 20);
+                const sizeTime  = getFittedFontSize(displayTime, 'Montserrat', wTime, 32);
+
+                cv.innerHTML += `
+                    <div class="grid-cell-date ${opacityClass}"><div class="font-bold text-white font-serif-title tracking-tight text-3xl leading-none">${m} <span class="text-accent">${day}</span></div></div>
+                    <div class="grid-cell-time ${opacityClass}"><div class="text-white font-bold font-mono uppercase tracking-widest leading-none" style="font-size: ${sizeTime}">${displayTime}</div></div>
+                    <div class="grid-cell-artist ${opacityClass}"><span class="text-accent font-bold uppercase tracking-wider leading-none" style="font-size: ${sizeLine1}">${line1}</span><span class="text-accent font-bold uppercase tracking-wider leading-none" style="font-size: ${sizeLine2}">${line2}</span></div>
+                    <div class="grid-cell-venue ${opacityClass}"><div class="text-gray-200 font-bold uppercase tracking-wide leading-none mb-[2px]" style="font-size: ${sizeVenue}">${d.venue}</div><div class="text-gray-500 font-light uppercase tracking-widest leading-none" style="font-size: ${sizeCity}">${d.city}</div></div>
+                `;
+            });
+            setTimeout(fitTourList, 50);
+        };
+
+        window.switchTab = function(t) {
+            currentTab = t;
+            document.getElementById('poster-canvas').classList.toggle('hidden', t !== 'single');
+            document.getElementById('tour-canvas').classList.toggle('hidden', t !== 'tour');
+            document.getElementById('photo-canvas').classList.toggle('hidden', t !== 'photo');
+            
+            document.getElementById('tab-single').classList.toggle('active', t === 'single');
+            document.getElementById('tab-tour').classList.toggle('active', t === 'tour');
+            document.getElementById('tab-photo').classList.toggle('active', t === 'photo');
+            
+            // Toggle Inputs
+            if (t === 'photo') {
+                document.getElementById('gigForm').classList.add('opacity-0', 'pointer-events-none', 'absolute');
+                document.getElementById('photo-controls').classList.remove('hidden');
+                document.getElementById('view-input').scrollTo(0,0);
+            } else {
+                document.getElementById('gigForm').classList.remove('opacity-0', 'pointer-events-none', 'absolute');
+                document.getElementById('photo-controls').classList.add('hidden');
+            }
+            
+            window.setAspectRatio(currentRatio);
+        }
+
+        function scalePreview() {
+            const w = document.getElementById('preview-scaler');
+            const c = document.getElementById('canvas-container'); 
+            const h = aspectRatios[currentRatio].h;
+            const scale = Math.min((c.clientWidth - 40) / 1080, (c.clientHeight - 40) / h);
+            w.style.transform = `translate(-50%, -50%) scale(${Math.min(scale, 1)})`;
+        }
+
+        function fitTourList() {
+            const list = document.getElementById('tourCanvasList');
+            const container = list.parentElement;
+            let fontSize = 16; list.style.fontSize = `${fontSize}px`;
+            while (list.scrollHeight > container.clientHeight && fontSize > 8) { fontSize -= 0.5; list.style.fontSize = `${fontSize}px`; }
+        }
+
+        function debouncedUpdate() { clearTimeout(debounceTimer); debounceTimer = setTimeout(updatePoster, 10); }
+
+        ['inputShowType','inputHeaderLine1','inputHeaderLine2','inputDate','inputStartTime','inputEndTime','inputVenue','inputCityState','inputNote'].forEach(id => {
+            document.getElementById(id).addEventListener('input', debouncedUpdate);
+        });
+
+        window.addEventListener('resize', scalePreview);
+        window.addEventListener('load', () => { 
+            initTimeOptions(); 
+            const today = new Date().toISOString().split('T')[0]; 
+            document.getElementById('inputDate').value = today; 
+            window.setAspectRatio('4:5'); 
+            updatePoster(); 
+            scalePreview();
+            setupSwipeGestures();
+        });
+        
+        // PWA SERVICE WORKER
+        if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js'); }
+    </script>
 </body>
 </html>
